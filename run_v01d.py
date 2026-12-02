@@ -1,4 +1,4 @@
-"""V01d：v0.1 换上 D_cur 关口后，自我迭代在真实运行里有没有用（预注册 §2.17d）。CPU 服务器。
+"""V01d：v0.1 换上 D_cur 关口后，自我迭代在真实运行里有没有用（预注册 §2.17d）。G15 CPU。
 
 每个进程一组种子，每个种子一对个体（迭代 / 不迭代），同一进程里批量地活。
   ~/ccs-lab/.venv/bin/python run_v01d.py --seeds 900,901 --out results/v01d/g0 [--ticks 3000] [--threads 4]

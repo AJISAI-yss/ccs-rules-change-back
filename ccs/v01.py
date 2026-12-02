@@ -25,7 +25,7 @@ from ccs.life4 import RULES, step_world
 from ccs.v0 import eval_sets, rule_schedule
 
 DEV = torch.device("cpu")
-PAUSE_FLAG = None            # 暂停标志（GPU 时由 run_v01_gpu.py 设置）
+PAUSE_FLAG = None            # 游戏暂停标志（GPU 时由 run_v01_gpu.py 设置）
 K, BATCH, BS, BUF, G_STEPS, N_PROBE, W_G = 5, 64, 128, 4000, 20, 4, 20
 E, ITER_EVERY, ITER_START, PT, N_PROBE_WORLDS, METRIC_EVERY, CKPT_EVERY, ROLLBACK_WIN = 150, 150, 300, 20, 2, 25, 50, 150
 DEFAULT_TUN = {"eps": 0.5, "lr": 1e-3, "gate_a": 0.3}
@@ -353,7 +353,7 @@ def live(seeds, iterate, out_dir, total_ticks, log=print):
                     old = dict(pop.tun[i]); pop.set_tun(i, {**old, **cmd["set"]}); event("external_set", who=i, old=old, new=pop.tun[i])
             if cmd.get("stop"):
                 save(); event("stop_checkpoint"); log(f"stopped at tick {t}"); return S
-        if PAUSE_FLAG and os.path.exists(PAUSE_FLAG):                     # 临时让出显卡：存档后退出释放显存，标志消失后从存档继续
+        if PAUSE_FLAG and os.path.exists(PAUSE_FLAG):                     # 打游戏：存档后退出释放显存，关游戏后从存档继续
             save(); event("pause_for_game"); log(f"paused (flag) at tick {t}"); S["paused"] = True; return S
         cur = [scheds[i][t // E] for i in range(n)]
         pop.step([np.random.default_rng(700_000_000 + seeds[i] * 1_000_000 + t) for i in range(n)], [[c] for c in cur], var)

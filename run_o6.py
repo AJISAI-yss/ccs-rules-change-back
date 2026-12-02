@@ -1,4 +1,4 @@
-"""O6a：观点机制叠在双记忆上；认对 vs 标签隔离（预注册 §2.21 O6a）。CPU 服务器。
+"""O6a：观点机制叠在双记忆上；认对 vs 标签隔离（预注册 §2.21 O6a）。G15 CPU。
 
   .venv/bin/python run_o6.py [--workers 12] [--seeds 300,...,315] [--conds O6_dnv,...] [--total 3150] [--out results/o6]
 """

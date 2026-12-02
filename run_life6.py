@@ -1,4 +1,4 @@
-"""L6 因材施教：按情境自己选学法（预注册 §2.16 L6）。CPU 服务器。
+"""L6 因材施教：按情境自己选学法（预注册 §2.16 L6）。G15 CPU。
 
   .venv/bin/python run_life6.py [--workers 16] [--seeds 0,1,...] [--conds L6_fast,...] [--total 3000] [--out results/life6]
 """

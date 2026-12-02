@@ -103,7 +103,7 @@ L.append(f"\n## {LABEL}c 一般本领（tick 1501–3000 一般动力学误差�
 L.append("| 条件 | 均值 | 各种子 |"); L.append("|---|---|---|")
 for c in CONDS:
     L.append(f"| {c} | {g[c].mean():.4f} | {np.round(g[c], 4).tolist()} |")
-bases = [x for x in ("T_online", "T_periodic") if x in CONDS]
+bases = [x for x in os.environ.get("G3_BASES", "T_online,T_periodic").split(",") if x in CONDS]   # 11-29：论文补基线（预注册 §2.18e）可指定对照
 best = min(bases, key=lambda b: g[b].mean()) if bases else TESTED
 relc = (g[TESTED].mean() - g[best].mean()) / g[best].mean()
 vc = ("支持" if relc <= 0.05 else "未支持") if bases else "无标准对照"

@@ -1,4 +1,4 @@
-"""L2e：DEUP 加大随机覆盖（预注册 §2.16 L2e）。CPU 服务器。L2_R、L2_HD、L2_DEUP 直接沿用 L2 的结果。
+"""L2e：DEUP 加大随机覆盖（预注册 §2.16 L2e）。G15 CPU。L2_R、L2_HD、L2_DEUP 直接沿用 L2 的结果。
 
   .venv/Scripts/python.exe run_life2e.py [--workers 4] [--seeds 0-7]
 """

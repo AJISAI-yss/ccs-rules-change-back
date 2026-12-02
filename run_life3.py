@@ -1,4 +1,4 @@
-"""L3 快慢双记忆（预注册 §2.16 L3）。CPU 服务器。
+"""L3 快慢双记忆（预注册 §2.16 L3）。G15 CPU。
 
   .venv/Scripts/python.exe run_life3.py [--workers 4] [--seeds 0-7]
 """

@@ -14,7 +14,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-PY = {"dml": os.path.join(ROOT, ".venv-dml", "Scripts", "python.exe"), "rocm": os.path.join(ROOT, ".venv-rocm", "Scripts", "python.exe")}
+PY = {"dml": os.path.join(ROOT, ".venv-dml", "Scripts", "python.exe"), "rocm": os.path.join(ROOT, ".venv-rocm", "Scripts", "python.exe"),
+      "cuda": os.path.join(ROOT, ".venv-cuda", "Scripts", "python.exe")}   # 2026-11-29 晚：换 RTX 3070（CUDA 12.8）
 FLAG = os.path.join(ROOT, "results", ".gpu_pause")
 OUT = os.path.join(ROOT, "results", "g3")
 SEEDS = list(range(8))
@@ -90,7 +91,7 @@ if __name__ == "__main__":
     ap.add_argument("--conds", default="CCS,T_online,T_online_deup,T_periodic")
     ap.add_argument("--child")
     ap.add_argument("--max-running", type=int, default=4)
-    ap.add_argument("--device", default="dml", choices=["dml", "rocm"])
+    ap.add_argument("--device", default="dml", choices=["dml", "rocm", "cuda"])
     ap.add_argument("--seeds", default=",".join(map(str, SEEDS)))     # O4a（2026-11-25）：开发 200–207、确认 300–315
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--world", default="g3", choices=["g3", "w2"])

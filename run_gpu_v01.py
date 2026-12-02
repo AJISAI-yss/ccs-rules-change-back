@@ -4,7 +4,7 @@
 tick 1500 处做一次计划内的"中断 → 从存档继续"。
 
   .venv/Scripts/python.exe run_gpu_v01.py [--ticks 3000] [--device rocm]
-文件名以 run_gpu_ 开头：外部的暂停脚本 把它当显卡实验（不降优先级、不挂起，让出显卡时靠暂停标志存档退出）。
+文件名以 run_gpu_ 开头：外部的暂停脚本 把它当显卡实验（不降优先级、不挂起，游戏时靠暂停标志存档退出）。
 """
 import argparse
 import os

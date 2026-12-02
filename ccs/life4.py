@@ -23,7 +23,7 @@ from ccs.active2 import FIN, FOUT, Ensemble, features, is_noisy
 from ccs.life1 import BATCH, BS, BUF, G_STEPS, K
 
 DEV = torch.device("cpu")          # run_life4_gpu.py 设为 DirectML
-PAUSE_FLAG = None                  # 暂停标志（GPU 时）
+PAUSE_FLAG = None                  # 游戏暂停标志（GPU 时）
 
 
 class Paused(Exception):

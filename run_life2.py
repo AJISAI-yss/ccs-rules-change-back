@@ -1,4 +1,4 @@
-"""L2 闭环（预注册 §2.16 L2）。CPU 服务器。
+"""L2 闭环（预注册 §2.16 L2）。G15 CPU。
 
   .venv/Scripts/python.exe run_life2.py [--workers 4] [--seeds 0-7]
 """

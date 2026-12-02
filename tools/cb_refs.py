@@ -14,7 +14,7 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ccs.v01 as V
-V.DEV = torch.device(os.environ.get("REFS_DEV", "cuda"))          # 重训天花板（refs2）在 CPU 服务器 上跑：REFS_DEV=cpu
+V.DEV = torch.device(os.environ.get("REFS_DEV", "cuda"))          # 重训天花板（refs2）在 G15 CPU 上跑：REFS_DEV=cpu
 import ccs.g3 as G
 import ccs.g3w2 as W
 

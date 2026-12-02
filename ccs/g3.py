@@ -31,6 +31,13 @@ CONDS = {
     "T_online": dict(dual=False, curious=False, steps=40, periodic=0),
     "T_online_deup": dict(dual=False, curious=True, steps=40, periodic=0),
     "T_periodic": dict(dual=False, curious=False, steps=40, periodic=50),
+    # 论文补基线（预注册 §2.18e，11-29 写定）：只学眼前；定期重训 + 两次重训之间在线学（每 tick 20 步在线 + 每 50 tick 50×20 步重训，平均 40 步）
+    "T_stream": dict(dual=False, curious=False, steps=40, periodic=0, stream=True),
+    "T_hybrid": dict(dual=False, curious=False, steps=20, periodic=50, hybrid_online=20),
+    "T_derpp": dict(dual=False, curious=False, steps=40, periodic=0, derpp=dict(alpha=0.5)),   # 预注册 §2.18h：DER++（Buzzega 等 2020）移植到回归：回放样本上额外蒸馏存入时的网络输出
+    "CCS_slowonly": dict(dual=True, curious=True, steps=20, periodic=0, gate="slow"),   # 预注册 §2.18g 门控消融：训练同 CCS，预测永远用慢记忆
+    "CCS_fastonly": dict(dual=True, curious=True, steps=20, periodic=0, gate="fast"),   # 预测永远用快记忆
+    "T_online_wide": dict(dual=False, curious=False, steps=40, periodic=0, width=92),   # 预注册 §2.18f：参数量对齐（d = 92 每成员 33.2 万 ≈ CCS 两套 33.9 万）
 }
 # O4a（预注册 §2.21，2026-11-25 写定）：只改慢记忆的训练日程。consol = 巩固周期（tick），store = 存储容量（满了用蓄水池），
 # slow_online = 慢记忆每 tick 在线学几步（其余 steps − slow_online 步攒到巩固时在全部存储上学）。快记忆、好奇心、门控不变。
@@ -99,7 +106,7 @@ class PopG3(V.Pop):
         self.n, self.balls, self.A = len(seeds), balls, n_actions(balls)
         self.seeds, self.tun = list(seeds), [dict(V.DEFAULT_TUN) for _ in seeds]
         lr = torch.full((self.n * K,), V.DEFAULT_TUN["lr"])
-        dw = int(os.environ.get("G3_WIDTH", "64"))                         # 缩放检验（预注册 §2.19b）：世界模型宽度；默认 64 不变
+        dw = int(cfg.get("width", os.environ.get("G3_WIDTH", "64")))    # 缩放检验（预注册 §2.19b）：世界模型宽度；默认 64 不变；§2.18f 的 T_online_wide 在条件里写死 92
         self.slow = V.Net(BatchedSetTransformer(self.n * K, FIN, 2 * FOUT, [s * 100 + j for s in seeds for j in range(K)], d=dw), lr)
         self.fast = V.Net(BatchedSetTransformer(self.n * K, FIN, 2 * FOUT, [s * 100 + 50 + j for s in seeds for j in range(K)], d=dw), lr.clone()) if cfg["dual"] else None
         self.g = V.Net(BatchedSetTransformer(self.n, FIN, 1, [s * 100 + 77 for s in seeds], d=32, layers=2), torch.full((self.n,), 1e-3)) if cfg["curious"] else None
@@ -109,6 +116,8 @@ class PopG3(V.Pop):
         cap = 192_000 if cfg["periodic"] else cfg.get("store", BUF)
         self.bufX = np.zeros((self.n, cap, balls, FIN), np.float32); self.bufT = np.zeros((self.n, cap, balls, FOUT), np.float32)
         self.seen = np.zeros(self.n, int)
+        if cfg.get("derpp"):                                               # §2.18h：每条回放经历存下"存入时"每个成员的原始输出
+            self.bufZ = np.zeros((self.n, cap, K, balls, 2 * FOUT), np.float32)
         if "eps" in cfg:                                                   # O5a：C_eps75
             for t_ in self.tun:
                 t_["eps"] = cfg["eps"]
@@ -161,6 +170,10 @@ class PopG3(V.Pop):
         if self.fast is None:
             return ms, vs, ms, ms
         mf, vf = self._mu_var(self.fast, Xm)
+        if self.cfg.get("gate") == "slow":                                 # §2.18g 门控消融
+            return ms, vs, ms, mf
+        if self.cfg.get("gate") == "fast":
+            return mf, vf, ms, mf
         rows = np.arange(self.n)[:, None]
         uf = torch.from_numpy(self.eset[rows, a] & (self.ef[rows, a] < self.es[rows, a])).to(V.DEV)[..., None, None]
         return torch.where(uf, mf, ms), torch.where(uf, vf, vs), ms, mf
@@ -178,6 +191,20 @@ class PopG3(V.Pop):
             loss = (per.mean(dim=(2, 3)) * w).mean(1).sum()
         net.opt.zero_grad(); loss.backward(); net.opt.step()
         self.member_steps += 1                                             # 每个成员的梯度步数（批 128）
+
+    def _train_derpp(self, xb, tb, zb, alpha):
+        """§2.18h DER++：NLL（新经历 + 回放的标签，相当于 β = 1）+ α × 回放样本上与存入时原始输出的均方差（Buzzega 等 2020 的回归移植）。"""
+        xb = torch.from_numpy(np.concatenate(xb)).to(V.DEV); tb = torch.from_numpy(np.concatenate(tb)).to(V.DEV)
+        zb = torch.from_numpy(np.concatenate(zb)).to(V.DEV)
+        out = self.slow.net(xb)
+        mu_, lv_ = out[..., :FOUT], out[..., FOUT:].clamp(-10, 6)
+        var_ = lv_.exp()
+        nll = ((0.5 * (lv_ + (tb - mu_) ** 2 / var_)) * var_.detach() ** V.BETA).mean(dim=(1, 2, 3)).sum()
+        h = xb.shape[1] // 2
+        der = ((out[:, h:] - zb) ** 2).mean(dim=(1, 2, 3)).sum()
+        loss = nll + alpha * der
+        self.slow.opt.zero_grad(); loss.backward(); self.slow.opt.step()
+        self.member_steps += 1
 
     def _train_clser(self, xb, tb, var):
         """CB：工作网络一步（NLL + λ·一致性），然后两份语义记忆按概率做 EMA。批的后一半是回放样本。"""
@@ -204,6 +231,28 @@ class PopG3(V.Pop):
                 for ph, pw in zip(hold.net.parameters(), self.slow.net.parameters()):
                     mm = m.view(-1, *([1] * (ph.dim() - 1)))
                     ph.copy_(torch.where(mm, a * ph + (1 - a) * pw, ph))
+
+    # ---------- 回放池的两个接口 ----------
+    def _buf_store(self, i, x, t, w=None):
+        """存一条经历：没满就放在末尾，满了按蓄水池（每条经历被留下的概率相同）随机替换。"""
+        s_ = self.seen[i]
+        if s_ < self.bufX.shape[1]:                                        # 容量：G3 各条件 = BUF；O4a 的 store
+            self.bufX[i, s_], self.bufT[i, s_] = x, t
+            if w is not None:
+                self.bufW[i, s_] = w
+            return s_
+        else:
+            r = self.rng_buf[i].integers(0, s_ + 1)
+            if r < self.bufX.shape[1]:
+                self.bufX[i, r], self.bufT[i, r] = x, t
+                if w is not None:
+                    self.bufW[i, r] = w
+                return r
+        return None                                                        # §2.18h：返回存入的位置（DER++ 用），其余调用方不用返回值
+
+    def _buf_idx(self, i, shape):
+        """抽一批回放的下标（CLS-ER 分支用）：在已存的经历里均匀抽。"""
+        return self.rng_tr[i].integers(0, min(self.seen[i], BUF), shape)
 
     def step(self, worlds, actives, var):
         self._learn(*self._collect(worlds, actives, var), var)
@@ -256,6 +305,9 @@ class PopG3(V.Pop):
         X = torch.from_numpy(np.stack(xs)).to(V.DEV); T = torch.from_numpy(np.stack(ts)).to(V.DEV); a_all = np.stack(aa)
         mu, vv, ms, mf = self.predict(X, a_all)
         e = (((mu - T) ** 2) / var).mean(dim=(2, 3))
+        if c.get("derpp"):
+            with torch.no_grad():
+                Z = self.slow.net(X.repeat_interleave(K, 0)).view(n, K, *X.shape[1:3], 2 * FOUT).cpu().numpy()
         if c["dual"]:
             e_s = (((ms - T) ** 2) / var).mean(dim=(2, 3)).cpu().numpy(); e_f = (((mf - T) ** 2) / var).mean(dim=(2, 3)).cpu().numpy()
         for i in range(n):
@@ -274,16 +326,10 @@ class PopG3(V.Pop):
                 s_ = self.seen[i]
                 if c["periodic"]:
                     self.bufX[i, s_], self.bufT[i, s_] = xs[i][j], ts[i][j]
-                elif s_ < self.bufX.shape[1]:                              # 容量：G3 各条件 = BUF；O4a 的 store
-                    self.bufX[i, s_], self.bufT[i, s_] = xs[i][j], ts[i][j]
-                    if sd == "iw":
-                        self.bufW[i, s_] = wts[i][j]
                 else:
-                    r = self.rng_buf[i].integers(0, s_ + 1)
-                    if r < self.bufX.shape[1]:
-                        self.bufX[i, r], self.bufT[i, r] = xs[i][j], ts[i][j]
-                        if sd == "iw":
-                            self.bufW[i, r] = wts[i][j]
+                    pos = self._buf_store(i, xs[i][j], ts[i][j], wts[i][j] if sd == "iw" else None)
+                    if c.get("derpp") and pos is not None:
+                        self.bufZ[i, pos] = Z[i, :, j]
                 self.seen[i] += 1
         if c["curious"]:
             WX = [torch.cat([w[0] for w in self.win[i]]) for i in range(n)]; WE = [torch.cat([w[1] for w in self.win[i]]) for i in range(n)]
@@ -294,6 +340,12 @@ class PopG3(V.Pop):
                 loss = ((p_ - eb) ** 2).mean(1).sum()
                 self.g.opt.zero_grad(); loss.backward(); self.g.opt.step()
         if c["periodic"]:                                                  # 标准的定期重训：每 PERIOD tick 在全部数据上训练
+            for _ in range(c.get("hybrid_online", 0)):                    # T_hybrid：两次重训之间也在线学（一半新经历、一半全部存储）
+                xb, tb = [], []
+                for i in range(n):
+                    i1 = self.rng_tr[i].integers(0, BATCH, (K, BS // 2)); i2 = self.rng_tr[i].integers(0, self.seen[i], (K, BS // 2))
+                    xb.append(np.concatenate([xs[i][i1], self.bufX[i][i2]], 1)); tb.append(np.concatenate([ts[i][i1], self.bufT[i][i2]], 1))
+                self._train_mem(self.slow, xb, tb)
             if (self.ticks_lived + 1) % c["periodic"] == 0:
                 for _ in range(c["periodic"] * c["steps"]):
                     xb, tb = [], []
@@ -305,8 +357,7 @@ class PopG3(V.Pop):
             for _ in range(c["steps"]):
                 xb_s, tb_s = [], []
                 for i in range(n):
-                    nb = min(self.seen[i], BUF)
-                    i1 = self.rng_tr[i].integers(0, BATCH, (K, BS // 2)); i2 = self.rng_tr[i].integers(0, nb, (K, BS // 2))
+                    i1 = self.rng_tr[i].integers(0, BATCH, (K, BS // 2)); i2 = self._buf_idx(i, (K, BS // 2))
                     xb_s.append(np.concatenate([xs[i][i1], self.bufX[i][i2]], 1)); tb_s.append(np.concatenate([ts[i][i1], self.bufT[i][i2]], 1))
                 self._train_clser(xb_s, tb_s, var)
         elif c.get("consol"):                                              # O4a：快记忆在线；慢记忆少量在线 + 定期在存储上巩固
@@ -331,9 +382,16 @@ class PopG3(V.Pop):
                         ii = self.rng_tr[i].integers(0, min(self.seen[i], cap), (K, BS))
                         xb.append(self.bufX[i][ii]); tb.append(self.bufT[i][ii])
                     self._train_mem(self.slow, xb, tb)
+        elif c.get("stream"):                                              # T_stream：只学眼前（只用本 tick 的新经历）
+            for _ in range(c["steps"]):
+                xb, tb = [], []
+                for i in range(n):
+                    i1 = self.rng_tr[i].integers(0, BATCH, (K, BS))
+                    xb.append(xs[i][i1]); tb.append(ts[i][i1])
+                self._train_mem(self.slow, xb, tb)
         else:
             for _ in range(c["steps"]):
-                xb_s, tb_s, xb_f, tb_f, wb_s = [], [], [], [], []
+                xb_s, tb_s, xb_f, tb_f, wb_s, i2s = [], [], [], [], [], []
                 for i in range(n):
                     nb = min(self.seen[i], BUF)
                     if sd == "unbiased":                                   # O5a C_split：慢记忆的"当前"一半也只取无偏样本
@@ -341,13 +399,17 @@ class PopG3(V.Pop):
                         i1 = ui[self.rng_tr[i].integers(0, len(ui), (K, BS // 2))]; i2 = self.rng_tr[i].integers(0, nb, (K, BS // 2))
                     else:
                         i1 = self.rng_tr[i].integers(0, BATCH, (K, BS // 2)); i2 = self.rng_tr[i].integers(0, nb, (K, BS // 2))
-                    xb_s.append(np.concatenate([xs[i][i1], self.bufX[i][i2]], 1)); tb_s.append(np.concatenate([ts[i][i1], self.bufT[i][i2]], 1))
+                    xb_s.append(np.concatenate([xs[i][i1], self.bufX[i][i2]], 1)); tb_s.append(np.concatenate([ts[i][i1], self.bufT[i][i2]], 1)); i2s.append(i2)
                     if sd == "iw":
                         wb_s.append(np.concatenate([wts[i][i1], self.bufW[i][i2]], 1))
                     if c["dual"]:
                         i3 = self.rng_tr[i].integers(0, BATCH, (K, BS))
                         xb_f.append(xs[i][i3]); tb_f.append(ts[i][i3])
-                self._train_mem(self.slow, xb_s, tb_s, wb_s if sd == "iw" else None)
+                if c.get("derpp"):                                        # §2.18h DER++：回放那一半再加 α × 与存入时输出的均方差
+                    zb = [self.bufZ[i][i2s[i], np.arange(K)[:, None]] for i in range(n)]
+                    self._train_derpp(xb_s, tb_s, zb, c["derpp"]["alpha"])
+                else:
+                    self._train_mem(self.slow, xb_s, tb_s, wb_s if sd == "iw" else None)
                 if c["dual"]:
                     self._train_mem(self.fast, xb_f, tb_f)
         self.ticks_lived += 1

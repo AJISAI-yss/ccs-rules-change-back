@@ -1,4 +1,4 @@
-"""L4c 双记忆版越学越快（预注册 §2.16 L4c）。CPU 服务器。
+"""L4c 双记忆版越学越快（预注册 §2.16 L4c）。G15 CPU。
 
   .venv/Scripts/python.exe run_life4c.py [--workers 4] [--seeds 0-7]
 """

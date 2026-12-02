@@ -1,4 +1,4 @@
-"""O6b：合并重复的观点（预注册 §2.21 O6b）。CPU 服务器。
+"""O6b：合并重复的观点（预注册 §2.21 O6b）。G15 CPU。
 
   .venv/bin/python run_o6b.py [--workers 12] [--seeds 320,...,335] [--conds O6b_merge,O6_nv] [--out results/o6b]
 """

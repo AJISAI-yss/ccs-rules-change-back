@@ -1,4 +1,4 @@
-"""L7 内循环：质疑 → 假设 → 验证 → 改观点（预注册 §2.16 L7）。CPU 服务器。
+"""L7 内循环：质疑 → 假设 → 验证 → 改观点（预注册 §2.16 L7）。G15 CPU。
 
   .venv/bin/python run_life7.py [--workers 16] [--seeds 0,1,...] [--conds L7_hyp,...] [--total 3150] [--out results/life7]
 """
